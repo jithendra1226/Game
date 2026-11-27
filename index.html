@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>Skyline Sprint — 3D Endless Runner</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%230b132b'/%3E%3Ccircle cx='32' cy='32' r='20' fill='%23ffb703'/%3E%3Cpath d='M26 20l18 12-18 12z' fill='%230b132b'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="game-root">
+    <canvas id="game-canvas"></canvas>
+
+    <!-- Speed lines / boost vignette -->
+    <div id="speed-vignette" class="speed-vignette hidden"></div>
+
+    <!-- In-Game HUD -->
+    <div id="hud" class="hud hidden" aria-live="polite">
+      <div class="hud-top">
+        <div class="hud-stats-left">
+          <div class="stat-pill score-pill">
+            <span class="stat-label">SCORE</span>
+            <span id="hud-score" class="stat-value">0</span>
+            <span id="hud-mult" class="mult-badge">1x</span>
+          </div>
+          <div class="stat-pill distance-pill">
+            <span class="stat-label">DIST</span>
+            <span id="hud-distance" class="stat-value">0m</span>
+          </div>
+        </div>
+
+        <div class="hud-stats-right">
+          <div class="stat-pill coins-pill">
+            <span class="coin-icon" aria-hidden="true"></span>
+            <span id="hud-coins" class="stat-value">0</span>
+          </div>
+          <button id="btn-mute-hud" class="icon-btn" type="button" title="Toggle Sound" aria-label="Toggle Sound">
+            <span class="sound-icon">🔊</span>
+          </button>
+          <button id="btn-pause" class="icon-btn" type="button" title="Pause (P / Esc)" aria-label="Pause Game">
+            ⏸
+          </button>
+        </div>
+      </div>
+
+      <!-- Active Power-up Timers -->
+      <div id="powerup-bar" class="powerup-bar"></div>
+
+      <!-- Zone Transition Toast -->
+      <div id="zone-banner" class="zone-banner hidden">
+        <span class="zone-kicker">ENTERING ZONE</span>
+        <span id="zone-name" class="zone-name">SUNNY BOULEVARD</span>
+      </div>
+
+      <!-- Contextual Tutorial Hint -->
+      <div id="tutorial-hint" class="tutorial-hint hidden">
+        <div id="tutorial-badge" class="tutorial-badge"></div>
+        <div id="tutorial-text" class="tutorial-text"></div>
+      </div>
+
+      <!-- Optional subtle touch hint strip at bottom for mobile -->
+      <div id="touch-hint" class="touch-hint hidden">Swipe ← → ↑ ↓ to dodge, jump &amp; slide</div>
+    </div>
+
+    <!-- Start Screen Overlay -->
+    <div id="screen-start" class="overlay screen-start">
+      <div class="panel start-panel">
+        <div class="brand-badge">NOVA BAY METRO SERIES</div>
+        <h1 class="game-title">
+          SKYLINE<span>SPRINT</span>
+        </h1>
+        <p class="game-subtitle">Dash across Sunny Boulevard, Dodge Express Trains &amp; Collect Solar Coins</p>
+
+        <div class="records-row">
+          <div class="record-card">
+            <span class="record-label">BEST DISTANCE</span>
+            <span id="start-best-dist" class="record-value">0m</span>
+          </div>
+          <div class="record-card">
+            <span class="record-label">BEST SCORE</span>
+            <span id="start-best-score" class="record-value">0</span>
+          </div>
+          <div class="record-card">
+            <span class="record-label">TOTAL COINS</span>
+            <span id="start-total-coins" class="record-value coin-text">0</span>
+          </div>
+        </div>
+
+        <div class="actions-stack">
+          <button id="btn-play" class="btn-primary pulse-btn" type="button">
+            RUN NOW
+          </button>
+          <div class="secondary-row">
+            <button id="btn-mute-start" class="btn-secondary" type="button">
+              🔊 Sound: ON
+            </button>
+            <button id="btn-tutorial-toggle" class="btn-secondary" type="button">
+              💡 Hints: ON
+            </button>
+          </div>
+        </div>
+
+        <div class="controls-guide">
+          <div class="control-item">
+            <kbd>←</kbd><kbd>→</kbd> <span>or Swipe</span> <strong>Switch Lanes</strong>
+          </div>
+          <div class="control-item">
+            <kbd>↑</kbd><kbd>Space</kbd> <span>or Swipe Up</span> <strong>Jump</strong>
+          </div>
+          <div class="control-item">
+            <kbd>↓</kbd> <span>or Swipe Down</span> <strong>Slide / Fast Fall</strong>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Pause Overlay -->
+    <div id="screen-pause" class="overlay hidden">
+      <div class="panel modal-panel">
+        <h2 class="modal-title">PAUSED</h2>
+        <p class="modal-sub">Catch your breath — Nova Bay is waiting!</p>
+        <div class="actions-stack">
+          <button id="btn-resume" class="btn-primary" type="button">RESUME</button>
+          <button id="btn-restart-pause" class="btn-secondary" type="button">RESTART RUN</button>
+          <button id="btn-mute-pause" class="btn-secondary" type="button">🔊 Sound: ON</button>
+          <button id="btn-menu-pause" class="btn-ghost" type="button">MAIN MENU</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Results / Game Over Overlay -->
+    <div id="screen-results" class="overlay hidden">
+      <div class="panel modal-panel results-panel">
+        <div id="new-best-banner" class="new-best-banner hidden">★ NEW PERSONAL BEST! ★</div>
+        <h2 class="modal-title crash-title">WIPEOUT!</h2>
+        <p id="results-subtitle" class="modal-sub">Great sprint through Nova Bay!</p>
+
+        <div class="results-grid">
+          <div class="result-box">
+            <span class="result-label">DISTANCE</span>
+            <span id="res-distance" class="result-value">0m</span>
+            <span id="res-best-dist" class="result-sub">Best: 0m</span>
+          </div>
+          <div class="result-box">
+            <span class="result-label">SCORE</span>
+            <span id="res-score" class="result-value">0</span>
+            <span id="res-best-score" class="result-sub">Best: 0</span>
+          </div>
+          <div class="result-box full-width">
+            <span class="result-label">COINS COLLECTED</span>
+            <span id="res-coins" class="result-value coin-text">+0</span>
+            <span id="res-total-coins" class="result-sub">Total Bank: 0</span>
+          </div>
+        </div>
+
+        <div class="actions-stack">
+          <button id="btn-play-again" class="btn-primary" type="button">PLAY AGAIN</button>
+          <button id="btn-menu-results" class="btn-ghost" type="button">MAIN MENU</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>
