@@ -14,14 +14,16 @@ class SkylineSprintGame {
     this.sound = new SoundEngine();
     this.ui.updateMuteButtons(this.sound.muted);
 
-    this.initThree();
     this.textures = createGameTextures();
+    this.initThree();
+    this.buildSkyBackdrop();
+
     this.particles = new ParticleSystem(this.scene);
     this.runner = new Runner(this.scene, this.textures.shadow);
     this.world = new WorldManager(this.scene, this.textures);
     this.world.reset();
 
-    this.state = 'START'; // START | PLAYING | PAUSED | CRASHING | GAMEOVER
+    this.state = 'START';
     this.elapsed = 0;
     this.runTime = 0;
     this.speed = PHYSICS.START_SPEED;
@@ -56,32 +58,97 @@ class SkylineSprintGame {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.12;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(ZONES[0].skyColor);
-    this.scene.fog = new THREE.Fog(ZONES[0].fogColor, 48, 155);
+    this.scene.fog = new THREE.Fog(ZONES[0].fogColor, 54, 175);
 
-    this.camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 220);
+    // PMREM environment reflection map for glossy trains, metallic gold coins, and glass skyscrapers
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    pmrem.compileEquirectangularShader();
+    this.envRT = pmrem.fromEquirectangular(this.textures.envEquirect);
+    this.scene.environment = this.envRT.texture;
+    pmrem.dispose();
 
-    // Lighting
+    this.camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 260);
+
+    // Lighting: warm golden sun + sky hemisphere + cool rear rim light for crisp silhouette
     this.hemiLight = new THREE.HemisphereLight(ZONES[0].hemiSky, ZONES[0].hemiGround, ZONES[0].ambientInt);
     this.scene.add(this.hemiLight);
 
     this.sunLight = new THREE.DirectionalLight(ZONES[0].sunColor, ZONES[0].sunInt);
-    this.sunLight.position.set(16, 28, 12);
+    this.sunLight.position.set(18, 30, 14);
     this.sunLight.castShadow = true;
     this.sunLight.shadow.mapSize.set(1024, 1024);
+    this.sunLight.shadow.bias = -0.0005;
     this.sunLight.shadow.camera.near = 2;
-    this.sunLight.shadow.camera.far = 90;
-    const d = 22;
+    this.sunLight.shadow.camera.far = 96;
+    const d = 24;
     this.sunLight.shadow.camera.left = -d;
     this.sunLight.shadow.camera.right = d;
     this.sunLight.shadow.camera.top = d;
     this.sunLight.shadow.camera.bottom = -d;
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
+
+    this.rimLight = new THREE.DirectionalLight(0x7dd3fc, 0.55);
+    this.rimLight.position.set(-14, 12, -22);
+    this.scene.add(this.rimLight);
+    this.scene.add(this.rimLight.target);
+  }
+
+  buildSkyBackdrop() {
+    this.skyGroup = new THREE.Group();
+    this.scene.add(this.skyGroup);
+
+    // Warm sun disc + soft atmospheric glow on the horizon
+    const sunDisc = new THREE.Mesh(
+      new THREE.CircleGeometry(10, 28),
+      new THREE.MeshBasicMaterial({ color: 0xfff8dc, fog: false })
+    );
+    sunDisc.position.set(24, 34, -170);
+    this.skyGroup.add(sunDisc);
+
+    const sunHalo = new THREE.Sprite(
+      new THREE.SpriteMaterial({
+        map: this.textures.halo,
+        color: 0xffe4a0,
+        transparent: true,
+        opacity: 0.72,
+        fog: false,
+      })
+    );
+    sunHalo.position.set(24, 34, -171);
+    sunHalo.scale.set(55, 55, 1);
+    this.skyGroup.add(sunHalo);
+
+    // Volumetric-style soft stylized horizon clouds
+    const cloudMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.72,
+      fog: false,
+    });
+    this.clouds = [];
+    for (let i = 0; i < 10; i++) {
+      const c = new THREE.Group();
+      const baseX = -85 + i * 20;
+      const baseY = 26 + (i % 3) * 8;
+      const baseZ = -140 - (i % 4) * 12;
+      for (let j = 0; j < 3; j++) {
+        const puff = new THREE.Mesh(new THREE.SphereGeometry(4 + (j === 1 ? 1.8 : 0), 10, 8), cloudMat);
+        puff.scale.set(1.8, 0.72, 0.8);
+        puff.position.set((j - 1) * 4.5, j === 1 ? 1.2 : 0, 0);
+        c.add(puff);
+      }
+      c.position.set(baseX, baseY, baseZ);
+      this.skyGroup.add(c);
+      this.clouds.push({ group: c, baseX, speed: 0.8 + (i % 3) * 0.4 });
+    }
   }
 
   bindEvents() {
@@ -91,7 +158,6 @@ class SkylineSprintGame {
       this.renderer.setSize(window.innerWidth, window.innerHeight);
     });
 
-    // Buttons
     this.ui.el.btnPlay.addEventListener('click', () => {
       this.sound.playClick();
       this.startRun();
@@ -139,7 +205,6 @@ class SkylineSprintGame {
       this.ui.toggleHints();
     });
 
-    // Keyboard controls
     window.addEventListener('keydown', (e) => {
       if (e.repeat) return;
       const k = e.code;
@@ -173,7 +238,6 @@ class SkylineSprintGame {
       }
     });
 
-    // Responsive swipe controls (Touch + Mouse/Pointer drag)
     let swipeStart = null;
     let swipeConsumed = false;
     const SWIPE_THRESHOLD = 26;
@@ -226,7 +290,6 @@ class SkylineSprintGame {
     this.canvas.addEventListener('touchend', endSwipe, { passive: true });
     this.canvas.addEventListener('touchcancel', endSwipe, { passive: true });
 
-    // Pointer drag support for desktop mouse swipe
     this.canvas.addEventListener('pointerdown', (e) => {
       if (e.pointerType !== 'touch') beginSwipe(e.clientX, e.clientY);
     });
@@ -237,7 +300,6 @@ class SkylineSprintGame {
       if (e.pointerType !== 'touch') endSwipe();
     });
 
-    // Auto-pause if tab becomes hidden mid-run
     document.addEventListener('visibilitychange', () => {
       if (document.hidden && this.state === 'PLAYING') {
         this.togglePause();
@@ -266,7 +328,6 @@ class SkylineSprintGame {
     this.activePowerups = { magnet: 0, shield: 0, boost: 0 };
     this.cameraShake = 0;
 
-    // Snap camera close behind runner for crisp launch
     this.camPos.set(0, 4.1, 6.8);
     this.camLook.set(0, 1.5, -8.5);
     this.applyZoneAtmosphere(ZONES[0], 1);
@@ -315,6 +376,8 @@ class SkylineSprintGame {
 
     this.sunLight.color.lerp(new THREE.Color(zone.sunColor), blend);
     this.sunLight.intensity = THREE.MathUtils.lerp(this.sunLight.intensity, zone.sunInt, blend);
+
+    this.skyGroup.visible = zone.id !== 'tunnel';
   }
 
   computeGroundHeight() {
@@ -452,6 +515,14 @@ class SkylineSprintGame {
     this.sound.setMusicDuck(true);
   }
 
+  updateSkyPosition(z, dt) {
+    this.skyGroup.position.z = z;
+    for (const c of this.clouds) {
+      c.group.position.x += c.speed * dt;
+      if (c.group.position.x > 110) c.group.position.x = -110;
+    }
+  }
+
   loop(now) {
     const dt = Math.min(0.05, (now - this.lastTime) / 1000);
     this.lastTime = now;
@@ -459,27 +530,27 @@ class SkylineSprintGame {
 
     if (this.state === 'START') {
       this.runner.updateIdle(dt, this.elapsed);
-      // Hero orbit camera around runner on Sunny Boulevard
+      this.updateSkyPosition(0, dt);
       const targetPos = new THREE.Vector3(
-        Math.sin(this.elapsed * 0.45) * 2.2 + 1.6,
-        2.45,
-        4.6
+        Math.sin(this.elapsed * 0.42) * 1.9 + 1.55,
+        2.35,
+        4.4
       );
       this.camPos.lerp(targetPos, Math.min(1, 5 * dt));
       this.camLook.lerp(new THREE.Vector3(0, 1.25, -2.5), Math.min(1, 5 * dt));
       this.camera.position.copy(this.camPos);
       this.camera.lookAt(this.camLook);
-      this.sunLight.position.set(16, 28, 12);
+      this.sunLight.position.set(18, 30, 14);
       this.sunLight.target.position.set(0, 0, -10);
+      this.rimLight.position.set(-14, 12, -22);
+      this.rimLight.target.position.set(0, 1, 0);
       this.renderer.render(this.scene, this.camera);
     } else if (this.state === 'PLAYING') {
       this.runTime += dt;
-      const prevSpeed = this.speed;
       this.speed = Math.min(PHYSICS.MAX_SPEED, PHYSICS.START_SPEED + this.runTime * PHYSICS.SPEED_RAMP_PER_SEC);
       const speedRatio = (this.speed - PHYSICS.START_SPEED) / (PHYSICS.MAX_SPEED - PHYSICS.START_SPEED);
       this.sound.setSpeedFactor(speedRatio);
 
-      // Power-up timers
       for (const key of ['magnet', 'shield', 'boost']) {
         if (this.activePowerups[key] > 0) {
           this.activePowerups[key] = Math.max(0, this.activePowerups[key] - dt);
@@ -504,20 +575,19 @@ class SkylineSprintGame {
         this.sound.setTunnelFilter(currentZone.id === 'tunnel');
       }
       this.applyZoneAtmosphere(currentZone, Math.min(1, dt * 2.2));
+      this.updateSkyPosition(this.runner.z, dt);
 
       this.collectItems(dt, mult);
       this.checkCollisions();
       this.particles.update(dt);
 
-      // Distance & Score
       const newDist = Math.max(this.distance, Math.floor(-this.runner.z));
       const distDelta = newDist - this.distance;
       this.distance = newDist;
-      this.score += distDelta * 2 * mult + (this.speed - prevSpeed) * 0;
+      this.score += distDelta * 2 * mult;
 
       this.ui.updateHUD(dt, this.distance, this.score, this.coins, mult, this.activePowerups, speedRatio);
 
-      // Smooth Chase Camera + FOV + Shake
       const targetCamX = this.runner.x * 0.56;
       const targetCamY = 3.95 + this.runner.y * 0.55;
       const targetCamZ = this.runner.z + 6.9;
@@ -546,9 +616,10 @@ class SkylineSprintGame {
         this.camera.updateProjectionMatrix();
       }
 
-      // Move directional shadow frustum along with runner
-      this.sunLight.position.set(16, 28, this.runner.z + 12);
+      this.sunLight.position.set(18, 30, this.runner.z + 14);
       this.sunLight.target.position.set(0, 0, this.runner.z - 12);
+      this.rimLight.position.set(-14, 12, this.runner.z - 22);
+      this.rimLight.target.position.set(0, 1, this.runner.z);
 
       this.renderer.render(this.scene, this.camera);
     } else if (this.state === 'CRASHING') {
@@ -572,7 +643,6 @@ class SkylineSprintGame {
         this.ui.recordRunAndShowResults(this.distance, this.score, this.coins);
       }
     } else {
-      // PAUSED or GAMEOVER: keep scene rendered cleanly
       this.renderer.render(this.scene, this.camera);
     }
 
